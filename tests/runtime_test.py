@@ -15,6 +15,7 @@
 from unittest import mock
 
 import pytest
+from colab_mcp import client
 from colab_mcp import runtime
 
 
@@ -57,10 +58,37 @@ def test_assignment_property(runtime_tool):
     ) as mock_client_prop:
         mock_client_prop.return_value = mock_client
         assert runtime_tool.assignment == mock_assignment
-        mock_client.assign.assert_called_once()
+        mock_client.assign.assert_called_once_with(
+            mock.ANY, variant=None, accelerator=None
+        )
         # Test memoization
         assert runtime_tool.assignment == mock_assignment
         assert mock_client.assign.call_count == 1
+
+
+def test_assignment_property_with_runtime_options():
+    mock_client = mock.Mock()
+    mock_assignment = mock.Mock()
+    mock_client.assign.return_value = mock_assignment
+
+    with (
+        mock.patch("fastmcp.FastMCP"),
+        mock.patch.object(
+            runtime.ColabRuntimeTool, "colab_prod_client", new_callable=mock.PropertyMock
+        ) as mock_client_prop,
+    ):
+        runtime_tool = runtime.ColabRuntimeTool(
+            runtime_variant=client.Variant.GPU,
+            runtime_accelerator=client.Accelerator.T4,
+        )
+        mock_client_prop.return_value = mock_client
+
+        assert runtime_tool.assignment == mock_assignment
+        mock_client.assign.assert_called_once_with(
+            mock.ANY,
+            variant=client.Variant.GPU,
+            accelerator=client.Accelerator.T4,
+        )
 
 
 def test_kernel_client_property(runtime_tool):

@@ -24,11 +24,17 @@ from colab_mcp import client
 
 
 class ColabRuntimeTool(object):
-    def __init__(self):
+    def __init__(
+        self,
+        runtime_variant: client.Variant | None = None,
+        runtime_accelerator: client.Accelerator | None = None,
+    ):
         self.__session = None
         self.__colab_prod_client = None
         self.__kernel_client = None
         self.__assignment = None
+        self.__runtime_variant = runtime_variant
+        self.__runtime_accelerator = runtime_accelerator
         # This is meant to be unique per each ColabRuntimeTool.
         self.__id = uuid.uuid4()
         # initialize MCP server bits
@@ -54,7 +60,11 @@ class ColabRuntimeTool(object):
     @property
     def assignment(self):
         if not self.__assignment:
-            self.__assignment = self.colab_prod_client.assign(self.__id)
+            self.__assignment = self.colab_prod_client.assign(
+                self.__id,
+                variant=self.__runtime_variant,
+                accelerator=self.__runtime_accelerator,
+            )
         return self.__assignment
 
     @property

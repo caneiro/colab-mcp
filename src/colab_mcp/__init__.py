@@ -24,6 +24,7 @@ from fastmcp.utilities import logging as fastmcp_logger
 
 from colab_mcp import runtime
 from colab_mcp import auth
+from colab_mcp import client
 from colab_mcp.session import ColabSessionProxy
 
 
@@ -41,6 +42,14 @@ def init_logger(logdir):
         level=logging.INFO,  # Set the minimum logging level to capture
     )
     fastmcp_logger.get_logger("colab-mcp").info("logging to %s" % log_filename)
+
+
+def _parse_runtime_variant(value: str) -> client.Variant:
+    return client.Variant(value.upper())
+
+
+def _parse_runtime_accelerator(value: str) -> client.Accelerator:
+    return client.Accelerator(value.upper())
 
 
 def parse_args(v):
@@ -65,9 +74,32 @@ def parse_args(v):
     parser.add_argument(
         "-p",
         "--enable-proxy",
-        help="if set, enable the runtime proxy (enabled by default).",
+        help="retain the runtime proxy/browser tools (enabled by default).",
         action="store_true",
         default=True,
+        dest="enable_proxy",
+    )
+    parser.add_argument(
+        "--disable-proxy",
+        help="disable the runtime proxy/browser tools and expose only the mounted MCP backends.",
+        action="store_false",
+        dest="enable_proxy",
+    )
+    parser.add_argument(
+        "--runtime-variant",
+        help="request a specific Colab runtime variant when runtime tools are enabled.",
+        action="store",
+        type=str.upper,
+        choices=[variant.value for variant in client.Variant],
+        default=None,
+    )
+    parser.add_argument(
+        "--runtime-accelerator",
+        help="request a specific accelerator when runtime tools are enabled.",
+        action="store",
+        type=str.upper,
+        choices=[accelerator.value for accelerator in client.Accelerator],
+        default=None,
     )
     parser.add_argument(
         "-c",
@@ -76,12 +108,21 @@ def parse_args(v):
         action="store",
         default="colab-mcp-oauth-config.json",
     )
-    return parser.parse_args(v)
+    args = parser.parse_args(v)
+    if args.runtime_accelerator and not args.runtime_variant:
+        parser.error("--runtime-accelerator requires --runtime-variant")
+    if args.runtime_variant:
+        args.runtime_variant = _parse_runtime_variant(args.runtime_variant)
+    if args.runtime_accelerator:
+        args.runtime_accelerator = _parse_runtime_accelerator(args.runtime_accelerator)
+    return args
 
 
 async def main_async():
     args = parse_args(sys.argv[1:])
     init_logger(args.log)
+    crt = None
+    session_mcp = None
 
     if args.enable_runtime:
         # preemptively initialize credentials when we start so they're available
@@ -90,8 +131,15 @@ async def main_async():
         except PermissionError as e:
             sys.exit(f"failed to initialize authentication credentials, exiting - {e}")
 
-        crt = runtime.ColabRuntimeTool()
-        logging.info("enabling runtime tools")
+        crt = runtime.ColabRuntimeTool(
+            runtime_variant=args.runtime_variant,
+            runtime_accelerator=args.runtime_accelerator,
+        )
+        logging.info(
+            "enabling runtime tools (variant=%s accelerator=%s)",
+            args.runtime_variant.value if args.runtime_variant else "default",
+            args.runtime_accelerator.value if args.runtime_accelerator else "default",
+        )
         mcp.mount(crt.mcp, prefix="runtime")
 
     if args.enable_proxy:
@@ -106,12 +154,11 @@ async def main_async():
         await mcp.run_async()
 
     finally:
-        if args.enable_proxy:
+        if args.enable_proxy and session_mcp:
             await session_mcp.cleanup()
 
-        if args.enable_runtime:
-            if crt:
-                crt.stop()
+        if crt:
+            crt.stop()
 
 
 def main() -> None:
